@@ -226,7 +226,7 @@ tbody td{padding:2px;text-align:center;vertical-align:middle;border-right:1px so
   <button class="nav-btn" onclick="cambiaAnno(1)">Anno &#9654;</button>
   <button class="nav-today" onclick="goToday()">Oggi</button>
 </div>
-<div class="no-print" style="text-align:center;padding:3px 0 2px;background:var(--card);border-bottom:1px solid var(--brd)"><em style="font-size:.68rem;color:var(--mu);letter-spacing:.01em;opacity:.85">Turnario V.20.2 &mdash; Creato da Ciro Accennato</em></div>
+<div class="no-print" style="text-align:center;padding:3px 0 2px;background:var(--card);border-bottom:1px solid var(--brd)"><em style="font-size:.68rem;color:var(--mu);letter-spacing:.01em;opacity:.85">Turnario V.20.3 &mdash; Creato da Ciro Accennato</em></div>
 <div class="strip" id="stripInfo">
   <span>Oggi: <strong id="oggiInfo"></strong></span>
   <span>Turno: <strong id="oggiTurno"></strong></span>
@@ -387,6 +387,11 @@ tbody td{padding:2px;text-align:center;vertical-align:middle;border-right:1px so
         <option value="7">D7</option><option value="8">D8</option>
       </select>
     </div>
+    <div style="display:flex;align-items:center;gap:7px;margin-top:5px">
+      <label style="font-size:.68rem;color:var(--mu);white-space:nowrap">&#x1F4C5; Attivo dal:</label>
+      <input class="inp-sm" type="month" id="newStartYM" style="flex:1;font-size:.77rem">
+    </div>
+    <div style="font-size:.62rem;color:var(--mu);margin-top:2px">&#x2139; Il collega apparirà solo dal mese indicato in poi</div>
     <button class="mbtn mbtn-ok" style="width:100%;margin-top:6px" onclick="addPersona()">&#x2795; Aggiungi</button>
     <div class="err-box" id="persErr"></div>
   </div>
@@ -573,8 +578,13 @@ function getPersonale(){
   var del=getDeletedBase();var pd=getPermDel();
   var hm=(typeof vY!=="undefined"&&vY!=null)?getHideM(vY,vM):[];
   var out=del.concat(pd).concat(hm);
+  var curYM=(typeof vY!=="undefined"&&vY!=null)?(vY*100+(vM+1)):null;
   var base=PERS_BASE.filter(function(p){return out.indexOf(p.id)<0;}).map(effP);
-  var cu=getCuPers().filter(function(p){return out.indexOf(p.id)<0;}).map(effP);
+  var cu=getCuPers().filter(function(p){
+    if(out.indexOf(p.id)>=0)return false;
+    if(curYM!=null&&p.startYM&&p.startYM>curYM)return false;
+    return true;
+  }).map(effP);
   var all=base.concat(cu);
   // Includi personale archiviato se ha dati nel mese corrente (e non esiste già per nome)
   if(typeof vY!=="undefined"&&vY!=null){
@@ -1213,6 +1223,11 @@ function openPersonale(){
   document.getElementById("btnCambiaPwd").style.display=admin?"":"none";
   document.getElementById("confirmDel").style.display="none";
   document.getElementById("persErr").style.display="none";
+  // Precompila mese di inizio con il mese corrente visualizzato
+  if(admin){
+    var mm=String(vM+1).padStart(2,"0");
+    document.getElementById("newStartYM").value=vY+"-"+mm;
+  }
   renderPersList();openM("mPers");
 }
 function renderPersList(){
@@ -1488,11 +1503,14 @@ function addPersona(){
   // 4. Nuovo → qualifica obbligatoria
   if(!grado){err.textContent="Inserisci la qualifica";err.style.display="block";return;}
   var cu=getCuPers();
-  cu.push({id:"cu_"+Date.now(),nome:nome,grado:grado,base:false,salto:salto});
+  var ymInp=document.getElementById("newStartYM").value;
+  var startYM=ymInp?parseInt(ymInp.replace("-","")):(vY*100+(vM+1));
+  cu.push({id:"cu_"+Date.now(),nome:nome,grado:grado,base:false,salto:salto,startYM:startYM});
   saveCuPers(cu);
   document.getElementById("newGrado").value="";
   document.getElementById("newNome").value="";
   document.getElementById("newSalto").value="0";
+  var mm2=String(vM+1).padStart(2,"0");document.getElementById("newStartYM").value=vY+"-"+mm2;
   err.style.display="none";renderPersList();renderAll();
   showToast(grado+" "+nome+(salto>0?" - D"+salto:"")+" aggiunto!");
 }
@@ -1819,7 +1837,7 @@ function renderTable(){
   // RIGA FONDO CASSA
   var fondoDay=getEffectiveFondoDay(vY,vM);
   var fondoPagati=getFondoPagati(vY,vM);
-  var fondoTarget=parseInt(LS.getItem("vvf_fondo_target")||String(pers.length))||pers.length;
+  var fondoTarget=getFondoTarget(vY,vM,pers.length);
   var _persIdsF=pers.map(function(p){return p.id;});
   var paidN=fondoPagati.filter(function(id){return _persIdsF.indexOf(id)>=0;}).length;
   var allPaidF=paidN>=fondoTarget&&fondoTarget>0;
@@ -2076,7 +2094,7 @@ function getEffectiveFondoDay(y,m){
   if(locked)return d;
   var pagati=getFondoPagati(y,m);
   var pers=getPersonale();
-  var target=parseInt(LS.getItem("vvf_fondo_target")||String(pers.length))||pers.length;
+  var target=getFondoTarget(y,m,pers.length);
   var _persIds=pers.map(function(p){return p.id;});
   var nPaid=pagati.filter(function(id){return _persIds.indexOf(id)>=0;}).length;
   if(nPaid>=target&&target>0)return d; // tutti versato: non spostare
@@ -2103,6 +2121,15 @@ function getEffectiveFondoDay(y,m){
   }
 }
 function _escH(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
+// Target fondo cassa per-mese: salva/legge chiave specifica del mese
+function getFondoTargetKey(y,m){return "vvf_fondo_target_"+y+"_"+m;}
+function getFondoTarget(y,m,persLen){
+  var perMonth=LS.getItem(getFondoTargetKey(y,m));
+  if(perMonth!=null)return parseInt(perMonth)||persLen;
+  var global=LS.getItem("vvf_fondo_target");
+  if(global!=null)return parseInt(global)||persLen;
+  return persLen;
+}
 
 var _fondoY,_fondoM;
 function openFondo(y,m){
@@ -2112,7 +2139,7 @@ function openFondo(y,m){
     var fondoDay=getEffectiveFondoDay(y,m);
     var fondoDayBase=getFondoDay(y,m);
     var fondoLocked=LS.getItem("vvf_fondo_day_lock_"+y+"_"+m)==="1";
-    var fondoTarget=parseInt(LS.getItem("vvf_fondo_target")||String(getPersonale().length))||getPersonale().length;
+    var fondoTarget=getFondoTarget(y,m,getPersonale().length);
     var fondoLbl=fondoLocked?" (fisso)":fondoDay!==fondoDayBase?" (spostato auto)":" (auto)";
     document.getElementById("fondoSub").textContent=
       mesi[m]+" "+y+" · Giorno raccolta: "+fondoDay+fondoLbl+" · Target: "+fondoTarget+" persone";
@@ -2125,7 +2152,7 @@ function renderFondoModal(y,m){
   var admin=isAdmin();
   var pers=getPersonale();
   var pagati=getFondoPagati(y,m);
-  var target=parseInt(LS.getItem("vvf_fondo_target")||String(pers.length))||pers.length;
+  var target=getFondoTarget(y,m,pers.length);
   var _persIds=pers.map(function(p){return p.id;});
   var nPaid=pagati.filter(function(id){return _persIds.indexOf(id)>=0;}).length;
   var allDone=nPaid>=target&&target>0;
@@ -2183,7 +2210,7 @@ function toggleFondoPagato(pid){
   var cells=document.querySelectorAll(".td-fondo-act");
   if(cells.length){
     var persT=getPersonale();
-    var tgt=parseInt(LS.getItem("vvf_fondo_target")||String(persT.length))||persT.length;
+    var tgt=getFondoTarget(_fondoY,_fondoM,persT.length);
     var persIdsT=persT.map(function(p){return p.id;});
     var paidFiltered=pagati.filter(function(id){return persIdsT.indexOf(id)>=0;}).length;
     var allF=paidFiltered>=tgt&&tgt>0;
@@ -2224,13 +2251,15 @@ function fondoRipristinaAuto(){
   closeM("mFondo");renderTable();
 }
 function fondoImpostaTarget(){
-  var cur=LS.getItem("vvf_fondo_target")||String(getPersonale().length);
-  var val=window.prompt("Quante persone devono contribuire al fondo cassa?",cur);
+  var pers=getPersonale();
+  var cur=String(getFondoTarget(_fondoY,_fondoM,pers.length));
+  var mesi=["Gennaio","Febbraio","Marzo","Aprile","Maggio","Giugno","Luglio","Agosto","Settembre","Ottobre","Novembre","Dicembre"];
+  var val=window.prompt("Quante persone devono contribuire al fondo cassa in "+mesi[_fondoM]+" "+_fondoY+"?",cur);
   if(val===null)return;
   var n=parseInt(val);
   if(isNaN(n)||n<1||n>99){showToast("⚠️ Inserisci un numero valido (1–99)","#c0111f");return;}
-  LS.setItem("vvf_fondo_target",String(n));
-  showToast("✅ Target impostato a "+n+" persone");
+  LS.setItem(getFondoTargetKey(_fondoY,_fondoM),String(n));
+  showToast("✅ Target "+mesi[_fondoM]+": "+n+" persone");
   renderFondoModal(_fondoY,_fondoM);
   renderTable();
 }
