@@ -227,7 +227,7 @@ tbody td{padding:2px;text-align:center;vertical-align:middle;border-right:1px so
   <button class="nav-btn" onclick="cambiaAnno(1)">Anno &#9654;</button>
   <button class="nav-today" onclick="goToday()">Oggi</button>
 </div>
-<div class="no-print" style="text-align:center;padding:3px 0 2px;background:var(--card);border-bottom:1px solid var(--brd)"><em style="font-size:.68rem;color:var(--mu);letter-spacing:.01em;opacity:.85">Turnario V.20.7 &mdash; Creato da Ciro Accennato</em></div>
+<div class="no-print" style="text-align:center;padding:3px 0 2px;background:var(--card);border-bottom:1px solid var(--brd)"><em style="font-size:.68rem;color:var(--mu);letter-spacing:.01em;opacity:.85">Turnario V.20.8 &mdash; Creato da Ciro Accennato</em></div>
 <div class="strip" id="stripInfo">
   <span>Oggi: <strong id="oggiInfo"></strong></span>
   <span>Turno: <strong id="oggiTurno"></strong></span>
@@ -566,6 +566,9 @@ function getDeletedBase(){return JSON.parse(LS.getItem("vvf_del_base")||"[]");}
 function saveDeletedBase(a){LS.setItem("vvf_del_base",JSON.stringify(a));}
 function getPermDel(){return JSON.parse(LS.getItem("vvf_perm_del")||"[]");}
 function savePermDel(a){LS.setItem("vvf_perm_del",JSON.stringify(a));}
+// Presenze occasionali: persone mostrate solo nei mesi in cui vengono aggiunte a mano
+function getGuestM(y,m){try{return JSON.parse(LS.getItem("vvf_guest_"+y+"_"+m)||"[]")||[];}catch(e){return [];}}
+function saveGuestM(y,m,a){if(a&&a.length)LS.setItem("vvf_guest_"+y+"_"+m,JSON.stringify(a));else LS.removeItem("vvf_guest_"+y+"_"+m);}
 function getPurged(){return JSON.parse(LS.getItem("vvf_purged")||"[]");}
 function savePurged(a){LS.setItem("vvf_purged",JSON.stringify(a));}
 // Trova i dati di una persona rimossa (organico base, aggiunti, archivio). null = ID orfano senza nome
@@ -686,6 +689,15 @@ function getPersonale(){
       if(all.find(function(x){return x.id===ap.id;}))return;
       if(all.find(function(x){return (x.nome||"").toLowerCase()===(ap.nome||"").toLowerCase();}))return;
       if(hasDataInMonth(ap.id,vY,vM))all.push(effP(ap));
+    });
+  }
+  // Ospiti/presenze occasionali del mese visualizzato
+  if(typeof vY!=="undefined"&&vY!=null){
+    getGuestM(vY,vM).forEach(function(gid){
+      if(all.find(function(x){return x.id===gid;}))return;
+      var gp=resolveRimPers(gid);if(!gp)return;
+      if(all.find(function(x){return (x.nome||"").toLowerCase()===(gp.nome||"").toLowerCase();}))return;
+      all.push(effP(gp));
     });
   }
   // Dedup per nome: safety net contro duplicati residui in getCuPers()
@@ -1537,6 +1549,7 @@ function confirmDelDo(){
   }
   // Elimina dall'organico attivo
   savePurged(getPurged().filter(function(x){return x!==cid;}));
+  saveGuestM(vY,vM,getGuestM(vY,vM).filter(function(x){return x!==cid;}));
   var pd=getPermDel();if(pd.indexOf(cid)<0){pd.push(cid);savePermDel(pd);}
   saveDeletedBase(getDeletedBase().filter(function(x){return x!==cid;}));
   saveHideM(vY,vM,getHideM(vY,vM).filter(function(x){return x!==cid;}));
@@ -1594,6 +1607,17 @@ function renderRimossiModal(){
       saveArchive(getArchive().filter(function(x){return x.id!==cid;}));
       renderRimossiModal();renderPersList();renderAll();showToast(cnome+" ripristinato nell'organico!");
     };})(id,rNome);
+    var isGuest=getGuestM(vY,vM).indexOf(id)>=0;
+    var gstBtn=document.createElement("button");
+    gstBtn.style.cssText="background:"+(isGuest?"#fef3c7":"#ede9fe")+";border:none;border-radius:6px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer;color:"+(isGuest?"#92400e":"#4c1d95")+";flex-shrink:0";
+    gstBtn.appendChild(document.createTextNode(isGuest?"✖ Togli da "+MESI[vM]:"📅 Solo in "+MESI[vM]));
+    gstBtn.onclick=(function(cid,cnome,on){return function(){
+      var gl=getGuestM(vY,vM).filter(function(x){return x!==cid;});
+      if(!on)gl.push(cid);
+      saveGuestM(vY,vM,gl);
+      renderRimossiModal();renderPersList();renderAll();
+      showToast(on?cnome+" tolto da "+MESI[vM]+" "+vY:cnome+" aggiunto solo a "+MESI[vM]+" "+vY);
+    };})(id,rNome,isGuest);
     var dupAct=findDupActive(id);
     var uniBtn=null;
     if(dupAct){
@@ -1628,7 +1652,7 @@ function renderRimossiModal(){
       saveCuPers(getCuPers().filter(function(p){return p.id!==cid;}));
       renderRimossiModal();renderPersList();renderAll();showToast("Eliminato dall'elenco Rimossi");
     };})(id,rNome);
-    row.appendChild(info);if(uniBtn)row.appendChild(uniBtn);else row.appendChild(ripBtn);row.appendChild(delBtn);
+    row.appendChild(info);if(uniBtn)row.appendChild(uniBtn);else{row.appendChild(ripBtn);row.appendChild(gstBtn);}row.appendChild(delBtn);
     el.appendChild(row);
   });
 }
