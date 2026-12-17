@@ -75,6 +75,7 @@ tbody td{padding:2px;text-align:center;vertical-align:middle;border-right:1px so
 .cum-t td{padding:4px 6px;border-bottom:1px solid #e8ecf2;text-align:center;}
 .cum-t td:first-child{text-align:left;font-weight:600;background:#fff;position:sticky;left:0;}
 .cum-t tr:hover td{background:#f8fafc;}.cum-t .cum-mese{background:#fef9c3;font-weight:700;}.cum-t .cum-tot{font-weight:700;color:var(--vvf);}
+.cum-t .cum-sumrow td{border-top:2px solid var(--navy);background:#eef2f8;font-weight:700;color:var(--navy);}.cum-t .cum-sumrow td:first-child{background:#eef2f8;}.cum-t .cum-sumrow td.cum-mese{background:#fde68a;}.cum-t .cum-sumrow td.cum-tot{color:var(--vvf);font-size:.78rem;}
 .legend{padding:7px 14px;display:flex;flex-wrap:wrap;gap:5px;border-top:1px solid var(--brd);}
 .leg-i{display:flex;align-items:center;gap:3px;font-size:.63rem;color:var(--mu);}
 .leg-d{width:26px;height:16px;border-radius:3px;font-size:.59rem;font-weight:700;display:inline-flex;align-items:center;justify-content:center;}
@@ -226,7 +227,7 @@ tbody td{padding:2px;text-align:center;vertical-align:middle;border-right:1px so
   <button class="nav-btn" onclick="cambiaAnno(1)">Anno &#9654;</button>
   <button class="nav-today" onclick="goToday()">Oggi</button>
 </div>
-<div class="no-print" style="text-align:center;padding:3px 0 2px;background:var(--card);border-bottom:1px solid var(--brd)"><em style="font-size:.68rem;color:var(--mu);letter-spacing:.01em;opacity:.85">Turnario V.20.4 &mdash; Creato da Ciro Accennato</em></div>
+<div class="no-print" style="text-align:center;padding:3px 0 2px;background:var(--card);border-bottom:1px solid var(--brd)"><em style="font-size:.68rem;color:var(--mu);letter-spacing:.01em;opacity:.85">Turnario V.20.5 &mdash; Creato da Ciro Accennato</em></div>
 <div class="strip" id="stripInfo">
   <span>Oggi: <strong id="oggiInfo"></strong></span>
   <span>Turno: <strong id="oggiTurno"></strong></span>
@@ -2025,13 +2026,20 @@ function renderCum(){
   var h="<thead><tr><th style=\"min-width:130px\">Personale</th>";
   for(var m=0;m<=vM;m++)h+="<th"+(m===vM?" style=\"background:#c0111f\"":"")+">"+MESI[m].substring(0,3)+"</th>";
   h+="<th style=\"background:#0f2236;min-width:45px\">TOT</th></tr></thead><tbody>";
+  var colTot=[];for(var m0=0;m0<=vM;m0++)colTot.push(0);
+  var grandTot=0;
   pers.forEach(function(p){
     h+="<tr><td>"+p.grado+" "+p.nome+(p.salto>0?" <span style=\"font-size:.58rem;background:#1a2e4a;color:#fff;border-radius:3px;padding:1px 4px\">D"+p.salto+"</span>":"")+"</td>";
     var cum=0;
-    for(var m=0;m<=vM;m++){var c=calcMese(p.id,vY,m);cum+=c.tot;h+="<td"+(m===vM?" class=\"cum-mese\"":"")+">"+(c.tot>0?c.tot:"&mdash;")+"</td>";}
+    for(var m=0;m<=vM;m++){var c=calcMese(p.id,vY,m);cum+=c.tot;colTot[m]+=c.tot;h+="<td"+(m===vM?" class=\"cum-mese\"":"")+">"+(c.tot>0?c.tot:"&mdash;")+"</td>";}
+    grandTot+=cum;
     h+="<td class=\"cum-tot\">"+cum+"</td></tr>";
   });
   h+="</tbody>";
+  // RIGA TOTALE: somma dei presenti di tutto il personale per ogni mese + totale generale
+  h+="<tfoot><tr class=\"cum-sumrow\"><td>&Sigma; Totale presenti</td>";
+  for(var m2=0;m2<=vM;m2++)h+="<td"+(m2===vM?" class=\"cum-mese\"":"")+">"+(colTot[m2]>0?colTot[m2]:"&mdash;")+"</td>";
+  h+="<td class=\"cum-tot\">"+grandTot+"</td></tr></tfoot>";
   document.getElementById("cumTable").innerHTML=h;
 }
 
