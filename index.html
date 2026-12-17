@@ -227,7 +227,7 @@ tbody td{padding:2px;text-align:center;vertical-align:middle;border-right:1px so
   <button class="nav-btn" onclick="cambiaAnno(1)">Anno &#9654;</button>
   <button class="nav-today" onclick="goToday()">Oggi</button>
 </div>
-<div class="no-print" style="text-align:center;padding:3px 0 2px;background:var(--card);border-bottom:1px solid var(--brd)"><em style="font-size:.68rem;color:var(--mu);letter-spacing:.01em;opacity:.85">Turnario V.20.5 &mdash; Creato da Ciro Accennato</em></div>
+<div class="no-print" style="text-align:center;padding:3px 0 2px;background:var(--card);border-bottom:1px solid var(--brd)"><em style="font-size:.68rem;color:var(--mu);letter-spacing:.01em;opacity:.85">Turnario V.20.7 &mdash; Creato da Ciro Accennato</em></div>
 <div class="strip" id="stripInfo">
   <span>Oggi: <strong id="oggiInfo"></strong></span>
   <span>Turno: <strong id="oggiTurno"></strong></span>
@@ -519,7 +519,7 @@ var PERS_BASE=[
 ];
 function getOv(id){return JSON.parse(LS.getItem("vvf_ov_"+id)||"null");}
 function setOv(id,g,n,s){LS.setItem("vvf_ov_"+id,JSON.stringify({grado:g,nome:n,salto:s}));}
-function effP(p){
+function effP0(p){
   var ov=getOv(p.id);
   // usa override solo se nome non è vuoto (protezione da dati corrotti)
   if(ov&&ov.nome&&ov.nome.trim()){
@@ -535,12 +535,91 @@ function effP(p){
   }
   return p;
 }
+// ===== STORICO QUALIFICHE (cambio grado "a far data da") =====
+function getGradeHist(id){try{return JSON.parse(LS.getItem("vvf_gh_"+id)||"[]")||[];}catch(e){return [];}}
+function saveGradeHist(id,a){if(a&&a.length)LS.setItem("vvf_gh_"+id,JSON.stringify(a));else LS.removeItem("vvf_gh_"+id);}
+function gradoAtHist(h,y,m){
+  var ym=y*100+m+1,g=null;
+  h.slice().sort(function(a,b){return a.from-b.from;}).forEach(function(e){if(Math.floor(e.from/100)<=ym)g=e.grado;});
+  return g;
+}
+function effP(p){
+  var r=effP0(p);
+  if(typeof vY!=="undefined"&&vY!=null){
+    var h=getGradeHist(p.id);
+    if(h.length){var g=gradoAtHist(h,vY,vM);if(g)return Object.assign({},r,{grado:g});}
+  }
+  return r;
+}
+function fmtGradeHist(h){
+  if(!h.length)return "";
+  var s2=h.slice().sort(function(a,b){return a.from-b.from;}),out=[];
+  s2.forEach(function(e,i){
+    if(!e.from){out.push(e.grado+" (fino al cambio)");return;}
+    var t=String(e.from);out.push(e.grado+" dal "+t.slice(6,8)+"/"+t.slice(4,6)+"/"+t.slice(0,4));
+  });
+  return out.join(" &rarr; ");
+}
 function getCuPers(){return JSON.parse(LS.getItem("vvf_cu_pers")||"[]");}
 function saveCuPers(a){LS.setItem("vvf_cu_pers",JSON.stringify(a));}
 function getDeletedBase(){return JSON.parse(LS.getItem("vvf_del_base")||"[]");}
 function saveDeletedBase(a){LS.setItem("vvf_del_base",JSON.stringify(a));}
 function getPermDel(){return JSON.parse(LS.getItem("vvf_perm_del")||"[]");}
 function savePermDel(a){LS.setItem("vvf_perm_del",JSON.stringify(a));}
+function getPurged(){return JSON.parse(LS.getItem("vvf_purged")||"[]");}
+function savePurged(a){LS.setItem("vvf_purged",JSON.stringify(a));}
+// Trova i dati di una persona rimossa (organico base, aggiunti, archivio). null = ID orfano senza nome
+function resolveRimPers(id){
+  return PERS_BASE.find(function(x){return x.id===id;})||getCuPers().find(function(x){return x.id===id;})||getArchive().find(function(x){return x.id===id;})||null;
+}
+// Elenco dei "Rimossi" mostrati: nascosti nel mese + rimossi dall'organico, senza gli ID orfani e quelli gia' eliminati dall'elenco
+// Unisce i dati di due schede della stessa persona (fromId -> toId): presenze, note, fondo cassa
+function mergePersData(fromId,toId){
+  var copied=0,conflicts=0;
+  var pre="vvf_"+fromId+"_",preN="vvf_nota_"+fromId+"_",preL="vvf_notal_"+fromId+"_";
+  Object.keys(fbCache).forEach(function(k){
+    var m=k.match(/^vvf_(.+)_(\d{4})_(\d{1,2})_(\d{1,2})$/);
+    if(k.indexOf(pre)===0&&m&&m[1]===fromId){
+      var nk=lsKey(toId,m[2],m[3],m[4]);var v=LS.getItem(k);
+      if(!v||v==="-")return;
+      var cur=LS.getItem(nk);
+      if(!cur||cur==="-"){LS.setItem(nk,v);copied++;}else if(cur!==v)conflicts++;
+    }else if(k.indexOf(preN)===0){
+      var nk2="vvf_nota_"+toId+"_"+k.slice(preN.length);
+      if(!LS.getItem(nk2)&&LS.getItem(k))LS.setItem(nk2,LS.getItem(k));
+    }else if(k.indexOf(preL)===0){
+      var nk3="vvf_notal_"+toId+"_"+k.slice(preL.length);
+      if(!LS.getItem(nk3)&&LS.getItem(k)){
+        try{var o=JSON.parse(LS.getItem(k));o.pid=toId;LS.setItem(nk3,JSON.stringify(o));}catch(e){}
+      }
+    }else if(/^vvf_fondo_\d+_\d+$/.test(k)){
+      try{
+        var arr=JSON.parse(LS.getItem(k)||"[]");
+        if(arr.indexOf(fromId)>=0&&arr.indexOf(toId)<0){arr.push(toId);LS.setItem(k,JSON.stringify(arr));}
+      }catch(e){}
+    }
+  });
+  return {copied:copied,conflicts:conflicts};
+}
+// Persona attiva con lo stesso nome ma ID diverso (duplicato)
+function findDupActive(id){
+  var f=resolveRimPers(id);if(!f)return null;
+  var ov=getOv(id);var nm=((ov&&ov.nome)||f.nome||"").toLowerCase().trim();if(!nm)return null;
+  var act=getPersonaleAnno().filter(function(x){return x.id!==id&&(x.nome||"").toLowerCase().trim()===nm;});
+  var stillOut=getPermDel().concat(getDeletedBase());
+  act=act.filter(function(x){return stillOut.indexOf(x.id)<0;});
+  return act.length?act[0]:null;
+}
+function getRimossiIds(){
+  var hm=getHideM(vY,vM),del=getDeletedBase(),pd=getPermDel(),purged=getPurged();
+  var out=[];
+  hm.concat(del).concat(pd).forEach(function(id){
+    if(out.indexOf(id)>=0||purged.indexOf(id)>=0)return;
+    if(!resolveRimPers(id))return;
+    out.push(id);
+  });
+  return out;
+}
 function getArchive(){return JSON.parse(LS.getItem("vvf_pers_archive")||"[]");}
 function saveArchive(a){LS.setItem("vvf_pers_archive",JSON.stringify(a));}
 function hasDataInMonth(pid,y,m){
@@ -1336,11 +1415,15 @@ function renderPersList(){
       var selOpts="<option value='0'"+((!p.salto||p.salto===0)?" selected":"")+"> Nessun salto</option>";
       for(var i2=1;i2<=8;i2++) selOpts+="<option value='"+i2+"'"+(p.salto===i2?" selected":"")+">D"+i2+"</option>";
       // calcola data inizio esistente per questo personale
+      var histTxt=fmtGradeHist(getGradeHist(p.id));
       var existStart=LS.getItem("vvf_start_"+p.id)||(p.startDate?String(p.startDate):"");
       var existStartFmt="";
       if(existStart&&existStart.length===8){existStartFmt=existStart.slice(0,4)+"-"+existStart.slice(4,6)+"-"+existStart.slice(6,8);}
       ep.innerHTML="<div style='font-size:11px;font-weight:700;color:#637082;margin-bottom:3px'>Qualifica:</div>"
         +"<input type='text' list='gradi-list' value='"+grado.replace(/'/g,"&#39;")+"' id='eg_"+p.id+"' style='width:100%;padding:8px;border:2px solid #bfdbfe;border-radius:7px;font-size:14px;margin-bottom:8px;box-sizing:border-box'>"
+        +"<div style='font-size:11px;font-weight:700;color:#637082;margin-bottom:3px'>&#x1F4C5; Nuova qualifica valida dal:</div>"
+        +"<input type='date' id='egd_"+p.id+"' style='width:100%;padding:8px;border:2px solid #bfdbfe;border-radius:7px;font-size:14px;margin-bottom:4px;box-sizing:border-box'>"
+        +"<div style='font-size:10px;color:#9ca3af;margin-bottom:8px'>Se cambi la qualifica indica da che data vale: i mesi precedenti restano con il vecchio grado."+(histTxt?"<br><b style='color:#1e40af'>Storico:</b> "+histTxt:"")+"</div>"
         +"<div style='font-size:11px;font-weight:700;color:#637082;margin-bottom:3px'>Cognome e Nome:</div>"
         +"<input type='text' value='"+nome.replace(/'/g,"&#39;")+"' id='en_"+p.id+"' style='width:100%;padding:8px;border:2px solid #bfdbfe;border-radius:7px;font-size:14px;margin-bottom:8px;box-sizing:border-box'>"
         +"<div style='font-size:11px;font-weight:700;color:#637082;margin-bottom:3px'>Salto:</div>"
@@ -1359,7 +1442,7 @@ function renderPersList(){
 
   // aggiorna pulsante rimossi nel footer
   var rimBtn2=document.getElementById("btnRimossi");
-  var totRim=getDeletedBase().length+getHideM(vY,vM).length+getPermDel().length;
+  var totRim=getRimossiIds().length;
   if(rimBtn2){rimBtn2.style.display=(admin&&totRim>0)?"inline-flex":"none";rimBtn2.textContent="♻ Rimossi ("+totRim+")";}
 
   // Event delegation
@@ -1387,6 +1470,32 @@ function renderPersList(){
       var gNew=g.value.trim(),nNew=n.value.trim(),sNew=parseInt(s.value)||0;
       if(!gNew){showToast("Inserisci la qualifica","#c0111f");return;}
       if(!nNew){showToast("Inserisci il nome","#c0111f");return;}
+      // Cambio qualifica "a far data da"
+      var curP=getPersonale().find(function(x){return x.id===pid;});
+      var oldG=curP?curP.grado:"";
+      var gdInp=document.getElementById("egd_"+pid);
+      var gdVal=gdInp?gdInp.value:"";
+      var histNew=null;
+      if(gNew!==oldG){
+        var hist=getGradeHist(pid);
+        if(gdVal){
+          if(!hist.length)hist.push({from:0,grado:oldG});
+          var fromN=parseInt(gdVal.replace(/-/g,""));
+          hist=hist.filter(function(e){return e.from!==fromN;});
+          hist.push({from:fromN,grado:gNew});
+          histNew=hist;
+        }else if(hist.length){
+          // correzione del grado attualmente valido nel mese visualizzato
+          var ymV=vY*100+vM+1,idxE=-1;
+          hist.slice().sort(function(a,b){return a.from-b.from;});
+          for(var iE=0;iE<hist.length;iE++){if(Math.floor(hist[iE].from/100)<=ymV&&(idxE<0||hist[iE].from>=hist[idxE].from))idxE=iE;}
+          if(idxE>=0)hist[idxE].grado=gNew;
+          histNew=hist;
+        }else{
+          if(!confirm("Non hai indicato la data: la nuova qualifica varra' per TUTTI i mesi, anche passati.\nPer cambiarla solo da una certa data premi Annulla e compila \"Nuova qualifica valida dal\".\nContinuare?"))return;
+        }
+      }
+      if(histNew)saveGradeHist(pid,histNew);
       // Salva data inizio (vvf_start_<id>) per base e custom
       var stInp=document.getElementById("estart_"+pid);
       if(stInp){
@@ -1427,6 +1536,7 @@ function confirmDelDo(){
     }
   }
   // Elimina dall'organico attivo
+  savePurged(getPurged().filter(function(x){return x!==cid;}));
   var pd=getPermDel();if(pd.indexOf(cid)<0){pd.push(cid);savePermDel(pd);}
   saveDeletedBase(getDeletedBase().filter(function(x){return x!==cid;}));
   saveHideM(vY,vM,getHideM(vY,vM).filter(function(x){return x!==cid;}));
@@ -1441,12 +1551,7 @@ function openRimossi(){
   openM("mRimossi");
 }
 function renderRimossiModal(){
-  var hm=getHideM(vY,vM);
-  var del=getDeletedBase();
-  var pd=getPermDel();
-  // unione: hideM + deletedBase (retrocompat) + permDel (nuovo flusso archivio)
-  var allRim=hm.concat(del.filter(function(x){return hm.indexOf(x)<0;}))
-                .concat(pd.filter(function(x){return hm.indexOf(x)<0&&del.indexOf(x)<0;}));
+  var allRim=getRimossiIds();
   var el=document.getElementById("rimossiList");
   if(!el)return;
   el.innerHTML="";
@@ -1457,7 +1562,7 @@ function renderRimossiModal(){
     return;
   }
   allRim.forEach(function(id){
-    var f=PERS_BASE.find(function(x){return x.id===id;})||getCuPers().find(function(x){return x.id===id;})||{nome:id,grado:""};
+    var f=resolveRimPers(id)||{nome:id,grado:""};
     var ov=getOv(id);
     var rNome=ov&&ov.nome?ov.nome:f.nome||id;
     var rGrado=ov&&ov.grado?ov.grado:f.grado||"";
@@ -1478,24 +1583,52 @@ function renderRimossiModal(){
     ripBtn.onclick=(function(cid,cnome){return function(){
       saveHideM(vY,vM,getHideM(vY,vM).filter(function(x){return x!==cid;}));
       saveDeletedBase(getDeletedBase().filter(function(x){return x!==cid;}));
-      renderRimossiModal();renderPersList();renderAll();showToast(cnome+" di nuovo in "+MESI[vM]+" "+vY+"!");
+      // ripristino anche se era stato rimosso dall'organico (permDel/archivio)
+      savePermDel(getPermDel().filter(function(x){return x!==cid;}));
+      savePurged(getPurged().filter(function(x){return x!==cid;}));
+      var isB=PERS_BASE.find(function(x){return x.id===cid;});
+      if(!isB&&!getCuPers().find(function(x){return x.id===cid;})){
+        var ap=getArchive().find(function(x){return x.id===cid;});
+        if(ap){var cuR=getCuPers();cuR.push({id:ap.id,nome:ap.nome,grado:ap.grado||"",base:false,salto:ap.salto||0});saveCuPers(cuR);}
+      }
+      saveArchive(getArchive().filter(function(x){return x.id!==cid;}));
+      renderRimossiModal();renderPersList();renderAll();showToast(cnome+" ripristinato nell'organico!");
     };})(id,rNome);
+    var dupAct=findDupActive(id);
+    var uniBtn=null;
+    if(dupAct){
+      uniBtn=document.createElement("button");
+      uniBtn.style.cssText="background:#dbeafe;border:none;border-radius:6px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer;color:#1e3a8a;flex-shrink:0";
+      uniBtn.appendChild(document.createTextNode("🔗 Unisci"));
+      uniBtn.onclick=(function(cid,cnome,tid){return function(){
+        if(!confirm("Unire "+cnome+" a quello già presente in organico?\nLe presenze delle due schede vengono sommate in un'unica scheda e questa voce sparisce dai Rimossi.")){return;}
+        var r=mergePersData(cid,tid);
+        var pu=getPurged();if(pu.indexOf(cid)<0){pu.push(cid);savePurged(pu);}
+        var pd2=getPermDel();if(pd2.indexOf(cid)<0){pd2.push(cid);savePermDel(pd2);}
+        saveHideM(vY,vM,getHideM(vY,vM).filter(function(x){return x!==cid;}));
+        saveDeletedBase(getDeletedBase().filter(function(x){return x!==cid;}));
+        saveArchive(getArchive().filter(function(x){return x.id!==cid;}));
+        saveCuPers(getCuPers().filter(function(p){return p.id!==cid;}));
+        renderRimossiModal();renderPersList();renderAll();
+        showToast("Uniti: "+r.copied+" giorni copiati"+(r.conflicts?" ("+r.conflicts+" giorni gia' presenti, mantenuti)":""));
+      };})(id,rNome,dupAct.id);
+    }
     var delBtn=document.createElement("button");
     delBtn.style.cssText="background:#fee2e2;border:none;border-radius:6px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer;color:#7f1d1d;flex-shrink:0";
     delBtn.appendChild(document.createTextNode("🗑 Elimina"));
     delBtn.onclick=(function(cid,cnome){return function(){
-      if(!confirm("Eliminare definitivamente "+cnome+"?\nResterà visibile solo nei mesi dove era già presente.")){return;}
+      if(!confirm("Eliminare definitivamente "+cnome+"?\nSparisce da questo elenco e resta visibile solo nei mesi dove ha già prestato servizio.")){return;}
+      var pu=getPurged();if(pu.indexOf(cid)<0){pu.push(cid);savePurged(pu);}
       var pd=getPermDel();if(pd.indexOf(cid)<0)pd.push(cid);savePermDel(pd);
       saveHideM(vY,vM,getHideM(vY,vM).filter(function(x){return x!==cid;}));
       saveDeletedBase(getDeletedBase().filter(function(x){return x!==cid;}));
       // Salva in archivio per visualizzazione storica
       var archP=PERS_BASE.find(function(x){return x.id===cid;})||getCuPers().find(function(x){return x.id===cid;});
-      if(archP){var arc=getArchive();if(!arc.find(function(x){return x.id===cid;})){arc.push({id:cid,nome:archP.nome,grado:archP.grado});saveArchive(arc);}}
+      if(archP){var arc=getArchive();if(!arc.find(function(x){return x.id===cid;})){var ovE=getOv(cid);arc.push({id:cid,nome:(ovE&&ovE.nome)||archP.nome,grado:(ovE&&ovE.grado)||archP.grado});saveArchive(arc);}}
       saveCuPers(getCuPers().filter(function(p){return p.id!==cid;}));
-      LS.removeItem("vvf_ov_"+cid);
-      renderRimossiModal();renderPersList();renderAll();showToast("Rimosso dall'organico");
+      renderRimossiModal();renderPersList();renderAll();showToast("Eliminato dall'elenco Rimossi");
     };})(id,rNome);
-    row.appendChild(info);row.appendChild(ripBtn);row.appendChild(delBtn);
+    row.appendChild(info);if(uniBtn)row.appendChild(uniBtn);else row.appendChild(ripBtn);row.appendChild(delBtn);
     el.appendChild(row);
   });
 }
