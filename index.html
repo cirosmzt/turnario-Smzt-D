@@ -227,7 +227,7 @@ tbody td{padding:2px;text-align:center;vertical-align:middle;border-right:1px so
   <button class="nav-btn" onclick="cambiaAnno(1)">Anno &#9654;</button>
   <button class="nav-today" onclick="goToday()">Oggi</button>
 </div>
-<div class="no-print" style="text-align:center;padding:3px 0 2px;background:var(--card);border-bottom:1px solid var(--brd)"><em style="font-size:.68rem;color:var(--mu);letter-spacing:.01em;opacity:.85">Turnario V.20.8 &mdash; Creato da Ciro Accennato</em></div>
+<div class="no-print" style="text-align:center;padding:3px 0 2px;background:var(--card);border-bottom:1px solid var(--brd)"><em style="font-size:.68rem;color:var(--mu);letter-spacing:.01em;opacity:.85">Turnario V.20.9 &mdash; Creato da Ciro Accennato</em></div>
 <div class="strip" id="stripInfo">
   <span>Oggi: <strong id="oggiInfo"></strong></span>
   <span>Turno: <strong id="oggiTurno"></strong></span>
@@ -752,9 +752,9 @@ var CODICI_EXTRA_DEFAULT={
   "N"  :{lbl:"Notte",               bg:"#1e3a8a",c:"#e0e7ff"},
   "ES" :{lbl:"Elic. Straordinario", bg:"#fef9c3",c:"#713f12"},
   "EO" :{lbl:"Elic. Ordinario",     bg:"#dbeafe",c:"#1e3a8a"},
-  "FT" :{lbl:"Fuori Turno",         bg:"#ede9fe",c:"#4c1d95"},
-  "SP" :{lbl:"Speleo",              bg:"#e0f2fe",c:"#0c4a6e"},
-  "AF" :{lbl:"Alto Fondale",        bg:"#fce7f3",c:"#831843"},
+  "FT" :{lbl:"Fuori Turno",         bg:"#7c3aed",c:"#ffffff"},
+  "SP" :{lbl:"Speleo",              bg:"#0284c7",c:"#ffffff"},
+  "AF" :{lbl:"Alto Fondale",        bg:"#db2777",c:"#ffffff"},
   "I"  :{lbl:"Integrazione",        bg:"#cffafe",c:"#155e75"},
   "M"  :{lbl:"Malattia",            bg:"#fee2e2",c:"#7f1d1d"},
   "Mi" :{lbl:"Missione",            bg:"#fef3c7",c:"#78350f"},
@@ -796,6 +796,13 @@ function initCodiciDefault(){
     if(cu["PP"]===undefined)cu["PP"]=CODICI_EXTRA_DEFAULT["PP"];
     saveCodiciCu(cu);
     LS.setItem("vvf_cod_def_v3","1");
+  }
+  // Migrazione v5: colori piu' vivaci per SP, FT, AF
+  if(LS.getItem("vvf_cod_def_v5")!=="1"){
+    cu=getCodiciCu();
+    ["SP","FT","AF"].forEach(function(cd){if(cu[cd]!==null)cu[cd]=Object.assign({},CODICI_EXTRA_DEFAULT[cd]);});
+    saveCodiciCu(cu);
+    LS.setItem("vvf_cod_def_v5","1");
   }
   // Migrazione v3b: resetta auto-fill dicembre (v18a aveva logica errata, v3 può essere già stato eseguito)
   if(LS.getItem("vvf_cod_def_v3b")!=="1"){
@@ -1882,7 +1889,7 @@ function addCodice(){
 
 // RENDER
 var vY=new Date().getFullYear(),vM=new Date().getMonth();
-function renderAll(){CODICI=getCodici();renderHeader();renderTable();renderCnt();renderCum();renderLegend();}
+function renderAll(){CODICI=getCodici();if(typeof vY!=="undefined"&&vY!=null&&isDecOrLater(vY,vM))autoFillMese(vY,vM);renderHeader();renderTable();renderCnt();renderCum();renderLegend();}
 var _scrolledOnce=false;
 function scrollToToday(){
   var el=document.getElementById("td-today");
@@ -1918,6 +1925,13 @@ function renderHeader(){
   }
 }
 
+// Giorni con servizio speciale (SP, FT, AF) inserito nella riga del turno base: evidenzia numero e giorno
+var HL_CODES=["SP","FT","AF"];
+function hlInfoFor(ti,g){
+  if(ti&&ti.turno)return null;
+  var bn=getBaseNote(vY,vM,g);
+  return (bn&&HL_CODES.indexOf(bn)>=0&&CODICI[bn])?CODICI[bn]:null;
+}
 function renderTable(){
   var dim=new Date(vY,vM+1,0).getDate();
   var today=new Date();var admin=isAdmin();var pers=getPersonale();
@@ -1929,6 +1943,8 @@ function renderTable(){
     var ti0=getTurnoInfo(vY,vM,g);
     var cBg0=ti0.tipo==="G"?"#fde68a":ti0.tipo==="N"?"#bfdbfe":ti0.tipo==="SM"?"#f1f5f9":"#f9fafb";
     var hdrBg=isTod?"background:#c0111f;color:#fff;":"background:"+cBg0+";"+(dow===0?"color:#c0111f;font-weight:700;":dow===6?"color:#374151;font-style:italic;":"color:#374151;");
+    var hlI=hlInfoFor(ti0,g);
+    if(hlI){hdrBg=isTod?hdrBg+"box-shadow:inset 0 -5px 0 "+hlI.bg+";":"background:"+hlI.bg+";color:"+hlI.c+";font-weight:800;font-size:.72rem;";}
     var dn0=getDayNote(vY,vM,g);
     var dotH=dn0?"<span class=\"day-note-dot\" title=\""+dn0.replace(/"/g,"&quot;").substring(0,60)+"\"></span>":"";
     var admCls=" th-gg-adm";
@@ -1943,6 +1959,8 @@ function renderTable(){
     var ti0b=getTurnoInfo(vY,vM,g);
     var cBg0b=ti0b.tipo==="G"?"#fde68a":ti0b.tipo==="N"?"#bfdbfe":ti0b.tipo==="SM"?"#f1f5f9":"#f9fafb";
     var dowStyle="background:"+cBg0b+";"+(dow===0?"color:#c0111f;font-weight:700;":isWEb?"color:#374151;font-style:italic;":"color:#637082;");
+    var hlIb=hlInfoFor(ti0b,g);
+    if(hlIb)dowStyle="background:"+hlIb.bg+";color:"+hlIb.c+";font-weight:800;";
     h+="<th class=\"th-dow\" style=\""+dowStyle+"\">"+GG[dow]+"</th>";
   }
   h+="<th class=\"th-dow\"></th></tr></thead><tbody>";
@@ -2212,21 +2230,35 @@ function renderLegend(){
 }
 
 function autoFillMese(y,m){
-  var key="vvf_af_"+y+"_"+m;
-  if(LS.getItem(key)==="1")return;
+  // Precompila i turni di chi ha la riga del mese ancora vuota (a parte i salti).
+  // Ogni persona viene elaborata una sola volta per mese (lista vvf_afp_Y_M):
+  // cosi' chi viene aggiunto/ripristinato dopo viene precompilato, senza rifare chi ha gia' i dati.
+  var keyP="vvf_afp_"+y+"_"+m;
+  var done=[];try{done=JSON.parse(LS.getItem(keyP)||"[]")||[];}catch(e){done=[];}
+  var guests=getGuestM(y,m),pd=getPermDel();
+  var pers=getPersonale().filter(function(p){return guests.indexOf(p.id)<0&&pd.indexOf(p.id)<0&&done.indexOf(p.id)<0;});
+  if(!pers.length)return;
   var dim=new Date(y,m+1,0).getDate();
-  var pers=getPersonale();
-  for(var d=1;d<=dim;d++){
-    var ti=getTurnoInfo(y,m,d);
-    if(!ti.tipo||ti.tipo==="SM")continue; // smontante notte o riposo: non precompilo
-    pers.forEach(function(p){
-      if(!getS(p.id,y,m,d)){
-        var code=(p.salto>0&&ti.turno==="D"+p.salto)?"D"+p.salto:"P";
-        setS(p.id,y,m,d,code);
+  var ymNow=y*100+m+1;
+  pers.forEach(function(p){
+    var hasOther=false;
+    for(var d0=1;d0<=dim;d0++){var v0=getS(p.id,y,m,d0);if(v0&&!/^D[1-8]$/.test(v0)){hasOther=true;break;}}
+    if(!hasOther){
+      var sd=LS.getItem("vvf_start_"+p.id)||(p.startDate?String(p.startDate):"");
+      var startDay=(sd&&Math.floor(parseInt(sd)/100)===ymNow)?(parseInt(sd)%100):1;
+      for(var d=startDay;d<=dim;d++){
+        var ti=getTurnoInfo(y,m,d);
+        if(!ti.tipo||ti.tipo==="SM")continue;
+        if(!getS(p.id,y,m,d)){
+          var code=(p.salto>0&&ti.turno==="D"+p.salto)?"D"+p.salto:"P";
+          setS(p.id,y,m,d,code);
+        }
       }
-    });
-  }
-  LS.setItem(key,"1");
+    }
+    done.push(p.id);
+  });
+  LS.setItem(keyP,JSON.stringify(done));
+  LS.setItem("vvf_af_"+y+"_"+m,"1");
 }
 function isDecOrLater(y,m){return(y>2026||(y===2026&&m>=11));}
 function cambiaMese(d){vM+=d;if(vM<0){vM=11;vY--;}if(vM>11){vM=0;vY++;}if(isDecOrLater(vY,vM))autoFillMese(vY,vM);renderAll();}
